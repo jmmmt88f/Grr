@@ -405,6 +405,13 @@ def api_bots():
     return jsonify({"success": True, "bots": bots, "count": len(bots), "code": 200})
 
 
+@app.route('/', methods=['GET'])
+def api_home():
+    # Root endpoint used by hosting-platform HTTP health checks.
+    return jsonify({"success": True, "service": "Free Fire API",
+                    "status": "running", "code": 200}), 200
+
+
 @app.route('/health', methods=['GET'])
 def api_health():
     with connected_clients_lock:
