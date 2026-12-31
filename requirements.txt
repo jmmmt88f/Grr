@@ -1,0 +1,7 @@
+Flask
+flask-cors
+httpx
+google-play-scraper
+protobuf-decoder
+pycryptodome
+protobuf==6.30.0
