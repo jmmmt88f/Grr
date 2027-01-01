@@ -389,7 +389,6 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
         return False, 'لم يكتمل تسجيل دخول اللعبة الأساسي خلال المهلة؛ لم يتم حفظ الحساب.'
 
     _RUNTIME.update({
-        'telegram_app': app,
         'connected_clients': connected_clients,
         'connected_clients_lock': connected_clients_lock,
         'start_account': start_account,
@@ -397,10 +396,19 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
     })
 
     app = Application.builder().token(token).build()
+    _RUNTIME['telegram_app'] = app
     app.add_handler(CommandHandler('start', start_cmd))
     app.add_handler(CommandHandler('claim', claim_cmd))
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
+
+    async def _telegram_error_handler(update, context):
+        exc = context.error or RuntimeError('Unknown Telegram handler error')
+        user = getattr(update, 'effective_user', None) if update else None
+        source = f'Telegram handler / user {getattr(user, "id", "unknown")}'
+        report_owner_error('Telegram Control Bot', source, exc)
+
+    app.add_error_handler(_telegram_error_handler)
 
     # run_polling must have an event loop in the polling thread.
     # Without this, newer Python versions can terminate the thread before
