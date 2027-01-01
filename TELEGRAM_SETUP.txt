@@ -1,0 +1,22 @@
+RA7 CONTROL - Telegram setup
+============================
+
+1) Create a private Telegram bot with @BotFather.
+2) Add these environment variables in your hosting panel:
+   RA7_TELEGRAM_TOKEN=YOUR_NEW_BOT_TOKEN
+   RA7_OWNER_SETUP_KEY=YOUR_LONG_RANDOM_ONE_TIME_SETUP_KEY
+3) Start app.py. Open the Telegram bot privately and send:
+   /claim YOUR_LONG_RANDOM_ONE_TIME_SETUP_KEY
+   This can only succeed once. The owner Telegram ID is then stored in ra7_control.json.
+4) Send /start to open the owner panel.
+5) Use Add Game Account. Send the Free Fire UID, then the account password.
+   The password message is deleted when Telegram permissions allow it.
+6) Use Friend Request, choose a connected account, then send the target player's UID.
+
+Important:
+- Do not reuse the Telegram token from the helper archive. Generate a fresh token.
+- ra7_accounts.json contains account credentials so the existing game login can restart them.
+  Restrict access to this file and the hosting account. Do not share it.
+- Existing hardcoded accounts and all original in-game commands remain in place.
+- Accounts added from Telegram are saved for restart and started immediately through xCLF.
+- A successful login cannot be guaranteed: game-side auth, region, version, network, or account restrictions can still reject it.
