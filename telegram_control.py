@@ -333,7 +333,26 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
 
-    thread = threading.Thread(target=app.run_polling, kwargs={'drop_pending_updates': True, 'stop_signals': ()}, name='ra7-telegram-control', daemon=True)
+    # run_polling must have an event loop in the polling thread.
+    # Without this, newer Python versions can terminate the thread before
+    # it starts receiving /start updates, while the game-account threads keep running.
+    def _polling_worker():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            app.run_polling(drop_pending_updates=True, stop_signals=())
+        except Exception as exc:
+            import traceback
+            print(f'[Telegram] Polling stopped: {type(exc).__name__}: {exc}', flush=True)
+            traceback.print_exc()
+        finally:
+            try:
+                if not loop.is_closed():
+                    loop.close()
+            except Exception:
+                pass
+
+    thread = threading.Thread(target=_polling_worker, name='ra7-telegram-control', daemon=True)
     thread.start()
-    print('[Telegram] لوحة RA7 CONTROL بدأت.')
+    print('[Telegram] لوحة RA7 CONTROL بدأت؛ polling thread initialized.', flush=True)
     return thread
