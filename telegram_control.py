@@ -295,30 +295,42 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
         return None
 
     def start_account(uid, password):
+        import time
+        account_key = str(uid)
         with connected_clients_lock:
-            existing = connected_clients.get(str(uid))
-        if existing and getattr(existing, 'JwT_ToKen', None):
-            return True, getattr(existing, 'Name', str(uid))
+            client = connected_clients.get(account_key)
+        if client and getattr(client, 'game_connected', None) and getattr(client, 'online_connected', None):
+            if client.game_connected.is_set() and client.online_connected.is_set():
+                return True, getattr(client, 'Name', account_key)
+            # Do not create a second login worker while the first one is reconnecting.
+            thread = _ACCOUNT_THREADS.get(account_key)
+            if thread and thread.is_alive():
+                deadline = time.time() + 60
+                while time.time() < deadline:
+                    if client.game_connected.is_set() and client.online_connected.is_set():
+                        return True, getattr(client, 'Name', account_key)
+                    time.sleep(0.5)
+                return False, 'الحساب لم يكمل اتصال اللعبة والاتصال Online؛ لم يتم اعتباره متصلاً.'
         def worker():
             try:
-                xclf_class(str(uid), password)
+                xclf_class(account_key, password)
             except Exception as exc:
-                print(f'[Telegram account {uid}] {type(exc).__name__}: {exc}')
+                print(f'[Telegram account {uid}] {type(exc).__name__}: {exc}', flush=True)
         thread = threading.Thread(target=worker, name=f'ra7-account-{uid}', daemon=True)
         thread.start()
-        _ACCOUNT_THREADS[str(uid)] = thread
-        # Wait briefly for the original login path to populate client details.
-        import time
-        deadline = time.time() + 35
+        _ACCOUNT_THREADS[account_key] = thread
+        deadline = time.time() + 60
         while time.time() < deadline:
             with connected_clients_lock:
-                client = connected_clients.get(str(uid))
-            if client and getattr(client, 'JwT_ToKen', None):
-                return True, getattr(client, 'Name', str(uid))
+                client = connected_clients.get(account_key)
+            if (client and getattr(client, 'game_connected', None)
+                    and getattr(client, 'online_connected', None)
+                    and client.game_connected.is_set() and client.online_connected.is_set()):
+                return True, getattr(client, 'Name', account_key)
             if not thread.is_alive():
                 break
             time.sleep(0.5)
-        return False, 'انتهت مهلة تسجيل الدخول أو لم يكتمل الاتصال؛ راجع سجل الاستضافة.'
+        return False, 'لم يكتمل اتصال اللعبة وOnline خلال المهلة؛ لم يتم حفظ الحساب كمتصل.'
 
     _RUNTIME.update({
         'connected_clients': connected_clients,
