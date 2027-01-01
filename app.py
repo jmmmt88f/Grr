@@ -1288,7 +1288,7 @@ class xCLF():
 [FF69B4]@love  أمر الحب
 [FF4081]@exit  الخروج من الفريق
 [FFD700]@5  إنشاء فريق ودعوتك
-[9370DB]@info UID  معلومات اللاعب
+[9370DB]@info UID  معلومات اللاعب"""
                                 reply = xPrivateMsgPr(private_help, 2, int(private_uid), int(private_uid), key, iv)
                                 with xSeT.socket_send_lock:
                                     xSeT.CliEnts.send(reply)
@@ -1954,6 +1954,19 @@ def load_accounts():
 
 
 def main():
+    # Start the Telegram control bot in the same process as the game accounts.
+    try:
+        from telegram_control import start_telegram_control
+        start_telegram_control(
+            xCLF,
+            connected_clients,
+            connected_clients_lock,
+            send_friend_request,
+            run_async,
+        )
+    except Exception as exc:
+        print(f"[Telegram] Failed to start: {type(exc).__name__}: {exc}", flush=True)
+
     try:
         print(render('ravX', colors=['white', 'red'], align='center'))
     except Exception:
