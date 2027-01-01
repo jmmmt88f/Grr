@@ -143,14 +143,20 @@ def spam_stop(target_uid):
 
 async def send_friend_request(target_uid, token, region=None):
     try:
+        target_uid = int(str(target_uid).strip())
+        if target_uid <= 0:
+            return False, "Invalid UID"
+
         encrypted_id = EnC_Uid(target_uid, Tp='Uid')
         payload = f"08a7c4839f1e10{encrypted_id}1801"
-
         plain_text = bytes.fromhex(payload)
-        key_bytes = bytes([89, 103, 38, 116, 99, 37, 68, 69, 117, 104, 54, 37, 90, 99, 94, 56])
-        iv_bytes = bytes([54, 111, 121, 90, 68, 114, 50, 50, 69, 51, 121, 99, 104, 106, 77, 37])
+
+        # RequestAddingFriend uses the same API encryption keys as the
+        # working add-friend implementation supplied in add_frind_new.
+        key_bytes = LOGIN_KEY
+        iv_bytes = LOGIN_IV
         cipher = AES.new(key_bytes, AES.MODE_CBC, iv_bytes)
-        encrypted_payload = cipher.encrypt(pad(plain_text, AES.block_size)).hex()
+        encrypted_payload = cipher.encrypt(pad(plain_text, AES.block_size))
 
         url = "https://clientbp.ppmainecoonghj.com/RequestAddingFriend"
         headers = {
@@ -162,16 +168,17 @@ async def send_friend_request(target_uid, token, region=None):
             "User-Agent": "Dalvik/2.1.0 (Linux; Android 9)"
         }
 
-        async with aiohttp.ClientSession() as session:
-            async with session.post(url, headers=headers,
-                                    data=bytes.fromhex(encrypted_payload),
-                                    ssl=False, timeout=20) as response:
+        timeout = aiohttp.ClientTimeout(total=20)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                url, headers=headers, data=encrypted_payload, ssl=False
+            ) as response:
+                body = (await response.text())[:250]
                 if response.status == 200:
-                    return True, "DoNe SenD"
-                else:
-                    return False, f"Failed: {response.status}"
+                    return True, "Friend request sent"
+                return False, f"Game API HTTP {response.status}: {body or 'empty response'}"
     except Exception as e:
-        return False, f"Error: {str(e)}"
+        return False, f"Friend request error: {type(e).__name__}: {e}"
 
 
 async def remove_friend(target_uid, token, region=None):
@@ -1178,9 +1185,9 @@ class xCLF():
 [b][c][FFFFFF]xASTRA       ᴮᴼᵀ
 
 [e6df22][B] Telegram Official : 
-[FF69B4]@IU_IE
+[FF69B4]@jmt8f
 
-[FF0000]البوت مصنوع لي اغتـــــــصاب الاعبين
+[FF0000]البوت مصنوع لي نيًك الاعبين
 
 [9370DB]To See Command ?
 [0dff9a]@help
@@ -1710,9 +1717,10 @@ class xCLF():
                     ok, msg = run_async(send_friend_request(
                         target_uid, xSeT.JwT_ToKen))
                     color = '99FF99' if ok else 'FF0000'
+                    reply = f"Friend request sent: {target_uid}" if ok else f"Friend request failed: {msg}"
                     with xSeT.socket_send_lock:
                         xSeT.CliEnts.send(xMsgPr(
-                            f'[b][c][{color}]Done',
+                            f'[b][c][{color}]{reply}',
                             2, xSeT.DeCode_CliEnt_Uid, xSeT.DeCode_CliEnt_Uid, key, iv))
                     time.sleep(0.5)
                     xSeT.ReConnecT_Main(Token, tok, host, port, key, iv, host2, port2)
