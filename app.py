@@ -29,112 +29,6 @@ from cfonts import render, say
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-def _read_pb_varint(buf, pos):
-    value = shift = 0
-    while pos < len(buf):
-        byte = buf[pos]
-        pos += 1
-        value |= (byte & 0x7F) << shift
-        if not (byte & 0x80):
-            return value, pos
-        shift += 7
-        if shift > 70:
-            raise ValueError("invalid protobuf varint")
-    raise ValueError("truncated protobuf varint")
-
-
-def _pb_fields(buf):
-    pos = 0
-    while pos < len(buf):
-        key, pos = _read_pb_varint(buf, pos)
-        number, wire = key >> 3, key & 7
-        if wire == 0:
-            value, pos = _read_pb_varint(buf, pos)
-        elif wire == 2:
-            size, pos = _read_pb_varint(buf, pos)
-            end = pos + size
-            if end > len(buf):
-                raise ValueError("truncated protobuf field")
-            value, pos = buf[pos:end], end
-        elif wire == 1:
-            end = pos + 8
-            if end > len(buf): raise ValueError("truncated fixed64")
-            value, pos = buf[pos:end], end
-        elif wire == 5:
-            end = pos + 4
-            if end > len(buf): raise ValueError("truncated fixed32")
-            value, pos = buf[pos:end], end
-        else:
-            raise ValueError("unsupported protobuf wire type")
-        yield number, wire, value
-
-
-def _decode_private_whisper(packet):
-    """Decode a private-chat frame, tolerating the wrapper variants used by game builds."""
-    if not packet:
-        return None, None, ""
-
-    def decode_fields(buf):
-        try:
-            return list(_pb_fields(buf))
-        except Exception:
-            return []
-
-    def find_message(buf, depth=0):
-        if not buf or depth > 5:
-            return None
-        fields = decode_fields(buf)
-        if not fields:
-            return None
-
-        # A DecodeWhisper payload carries sender UID (field 1), chat type
-        # (field 3), and text (field 4). Some builds add one or more wrappers.
-        uid = chat_type = None
-        message = ""
-        children = []
-        for number, wire, value in fields:
-            if number == 1 and wire == 0:
-                uid = value
-            elif number == 3 and wire == 0:
-                chat_type = value
-            elif number == 4 and wire == 2:
-                try:
-                    candidate = value.decode("utf-8").strip()
-                except Exception:
-                    candidate = ""
-                if candidate and any(ch.isprintable() for ch in candidate):
-                    message = candidate
-            elif wire == 2 and isinstance(value, (bytes, bytearray)):
-                children.append(value)
-
-        if uid is not None and message:
-            return uid, chat_type, message
-
-        # Prefer field 5 (the documented Data wrapper), then inspect other
-        # length-delimited fields for alternate wrapper layouts.
-        ordered = []
-        for number, wire, value in fields:
-            if wire == 2 and isinstance(value, (bytes, bytearray)):
-                ordered.append((0 if number == 5 else 1, value))
-        ordered.sort(key=lambda item: item[0])
-        for _, child in ordered:
-            found = find_message(child, depth + 1)
-            if found and found[0] is not None and found[2]:
-                return found
-        return None
-
-    # The game transport header is normally five bytes. Try nearby offsets
-    # as well because some server variants prepend an extra length byte.
-    for offset in (5, 6, 7, 8, 4, 10):
-        if len(packet) <= offset:
-            continue
-        found = find_message(packet[offset:])
-        if found and found[0] is not None and found[2]:
-            return found
-
-    return None, None, ""
-
-
 connected_clients = {}
 connected_clients_lock = threading.Lock()
 
@@ -335,10 +229,10 @@ def run_async(coro):
 
 class xCLF():
 
-    def __init__(xSeT, id, password, region="ME"):
-        xSeT.id = str(id)
+    def __init__(xSeT, id, password, region=None):
+        xSeT.id = id
         xSeT.password = password
-        xSeT.region = str(region or "ME").upper()
+        xSeT.region = region or REGION
         xSeT.thread_pool = ThreadPoolExecutor(max_workers=20)
         xSeT.active_threads = []
         xSeT.thread_timeout = 30
@@ -351,9 +245,6 @@ class xCLF():
         xSeT.invite_processing = False
         xSeT.new_squad_event = threading.Event()
         xSeT.stop_secondary = threading.Event()
-        xSeT.stop_event = threading.Event()
-        # Signals only after the game chat socket completes its initial handshake.
-        xSeT.game_connected = threading.Event()
 
         # Music has its own asyncio loop so audio processing never blocks TCP chat.
         xSeT.Login_Data_Raw = None
@@ -395,43 +286,6 @@ class xCLF():
             connected_clients[xSeT.id] = xSeT
 
         xSeT.GeNToKeNLogin()
-
-    def Stop_Account(xSeT):
-        """Stop only this account's sockets, music loop and worker threads."""
-        try:
-            for attr in ("stop_event", "stop_secondary", "new_squad_event"):
-                ev = getattr(xSeT, attr, None)
-                if ev and hasattr(ev, "set"):
-                    ev.set()
-            try:
-                xSeT.music_cancelled = True
-                xSeT.music_generation = getattr(xSeT, "music_generation", 0) + 1
-                player = getattr(xSeT, "music_player", None)
-                if player and hasattr(player, "stop"):
-                    player.stop()
-            except Exception:
-                pass
-            for attr in ("CliEnts", "CliEnts2"):
-                sock = getattr(xSeT, attr, None)
-                if sock:
-                    try: sock.shutdown(socket.SHUT_RDWR)
-                    except Exception: pass
-                    try: sock.close()
-                    except Exception: pass
-                    setattr(xSeT, attr, None)
-            try:
-                loop = getattr(xSeT, "music_loop", None)
-                if loop and loop.is_running():
-                    loop.call_soon_threadsafe(loop.stop)
-            except Exception:
-                pass
-            with connected_clients_lock:
-                if connected_clients.get(str(xSeT.id)) is xSeT:
-                    connected_clients.pop(str(xSeT.id), None)
-            return True
-        except Exception as exc:
-            print(f"[STOP:{getattr(xSeT, 'id', '?')}] {type(exc).__name__}: {exc}")
-            return False
 
     def Get_Player_Info(xSeT, uid):
         try:
@@ -776,10 +630,9 @@ class xCLF():
             else:
                 send_online = bytes.fromhex(str(tok))
 
-        while not xSeT.stop_secondary.is_set() and not getattr(xSeT, "stop_event", threading.Event()).is_set():
+        while not xSeT.stop_secondary.is_set():
             try:
                 xSeT.CliEnts2 = socket.create_connection((host2, int(port2)), timeout=10)
-                xSeT.CliEnts2.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 xSeT.CliEnts2.settimeout(5)
                 xSeT.CliEnts2.send(send_online)
 
@@ -999,7 +852,7 @@ class xCLF():
             if generation != xSeT.music_generation or xSeT.music_cancelled:
                 return
             if xSeT.music_player is None:
-                region_prefix = str(REGION or 'ME').upper()
+                region_prefix = str(xSeT.region or 'ME').upper()
                 xSeT.music_player = VoIcEpLaYeR(
                     str(xSeT.AccounT_Uid), rEgIoNpReFiX=region_prefix,
                     eXtReGiOn=region_prefix,
@@ -1229,12 +1082,10 @@ class xCLF():
             online_tok = getattr(xSeT, 'Online_Auth_Token', None)
 
         
-        while not getattr(xSeT, "stop_event", threading.Event()).is_set():
-            xSeT.game_connected.clear()
+        while True:
             try:
                 print(f"Connect chat {host}:{port} online {host2}:{port2}")
                 xSeT.CliEnts = socket.create_connection((host, int(port)), timeout=15)
-                xSeT.CliEnts.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 xSeT.CliEnts.settimeout(30)
                 xSeT.CliEnts.send(send_chat)
                 try:
@@ -1255,8 +1106,6 @@ class xCLF():
                     except Exception:
                         xSeT.DaTa = b""
                 if xSeT.DaTa:
-                    xSeT.game_connected.set()
-                    print(f"[{xSeT.id}] Game connection handshake completed.", flush=True)
                     break
                 else:
                     print("No response from server, retrying...")
@@ -1285,88 +1134,15 @@ class xCLF():
 
         xSeT.Exemple = xMsGFixinG('Fu*Ck YoU')
 
-        while not getattr(xSeT, "stop_event", threading.Event()).is_set():
+        while True:
             try:
                 xSeT.DaTa = xSeT.CliEnts.recv(1024)
-
-                # Direct/private friend messages arrive as DecodeWhisper (120000),
-                # not as the squad-chat JSON packet handled below.
-                if xSeT.DaTa and xSeT.DaTa.hex().startswith("120000"):
-                    try:
-                        private_uid, private_type, private_text = _decode_private_whisper(xSeT.DaTa)
-                        # Accept private messages for every chat_type used by the game protocol.
-                        # Compare the sender with the authenticated account UID.
-                        # DeCode_CliEnt_Uid is mutable and may be overwritten while
-                        # processing other game packets, so it is not a safe identity check.
-                        own_account_uid = getattr(xSeT, "AccounT_Uid", None) or xSeT.id
-                        if (private_uid is not None and private_text
-                                and str(private_uid) != str(own_account_uid)):
-                            print(f"PRIVATE_CHAT_RX uid={private_uid} type={private_type} text={private_text[:120]!r}")
-                            command = private_text.strip().lower()
-                            if command in ("@help", "help", "/help", "@start", "/start"):
-                                private_help = """[FFFFFF][B]✦ RA7 BOT — PRIVATE COMMANDS ✦
-[FFFFFF][B]تحويل وضع الفريق
-[0dff9a]@5x 123456
-@6x 123456
-
-[FFFFFF][B]سبام على لاعب
-[8a0dff]@spam 123456
-
-[FFFFFF][B] ايقاف سبام على لاعب
-[0dfff7]@stop 123456
-
-[FFFFFF][B]وضع الفريق في الاق
-[f70dff]@lag teamcode
-
-[FFFFFF][B]ارسال رسائل ملونة
-[9370db]@mc meesage
-
-[FFFFFF][B] ارسال رسائل تسجيل دخول
-[ffa20d]@up teamcode meesage
-
-[FFFFFF][B] معلومات عن اللاعب 
-[e62f22]@get 123456
-
-
-[FFFFFF][B] اوامر المطور فقط
-
-[FFFFFF][B]ارسال طلب صداقة 
-[22e650]@add 123456
-
-[FFFFFF][B]حذف طلب صداقة
-[8a0dff]@remove 123456
-
-[FFFFFF][B]✦ تشغيل الموسيقى داخل السكواد
-[08D9D6]@song <Team Code> <اسم الأغنية>
-
-[FFFFFF][B]✦ إيقاف الموسيقى والخروج من السكواد
-[FF4081]@stopsong
-
-[FFFFFF][B]أوامر السكواد الإضافية
-[00FF7F]@join  الدخول إلى الفريق
-[FF69B4]@love  أمر الحب
-[FF4081]@exit  الخروج من الفريق
-[FFD700]@5  إنشاء فريق ودعوتك
-[9370DB]@info UID  معلومات اللاعب"""
-                                reply = xPrivateMsgPr(private_help, 2, int(private_uid), int(private_uid), key, iv)
-                                with xSeT.socket_send_lock:
-                                    xSeT.CliEnts.sendall(reply)
-                                print(f"PRIVATE_CHAT_TX help uid={private_uid}")
-                            else:
-                                reply = xPrivateMsgPr("[FFCC00]اكتب @help لعرض الأوامر. | @jmt8f", 2, int(private_uid), int(private_uid), key, iv)
-                                with xSeT.socket_send_lock:
-                                    xSeT.CliEnts.sendall(reply)
-                                print(f"PRIVATE_CHAT_TX hint uid={private_uid}")
-                            continue
-                        else:
-                            print(f"PRIVATE_CHAT_UNDECODED frame_len={len(xSeT.DaTa)} header={xSeT.DaTa[:12].hex()}")
-                            continue
-                    except Exception as private_error:
-                        print(f"PRIVATE_CHAT_PARSE_ERROR: {type(private_error).__name__}: {private_error}")
-                        continue
+                # Clear per-packet state so malformed/unrelated packets cannot
+                # replay a previous command or reuse stale decoded JSON.
+                xSeT.InPuTMsG = ""
+                xSeT.DaTa_Pb2 = {}
 
                 if len(xSeT.DaTa) == 0:
-                    xSeT.game_connected.clear()
                     try:
                         xSeT.CliEnts.close()
                         xSeT.Stop_Secondary()
@@ -1381,22 +1157,29 @@ class xCLF():
                         xSeT.DaTa = xSeT.DaTa.replace(b"***", b"106")
 
                     try:
-                        xSeT.DaTa_Pb2 = json.loads(DeCode_PackEt_Safe(xSeT.DaTa.hex()[10:]))
-                        if '5' in xSeT.DaTa_Pb2 and 'data' in xSeT.DaTa_Pb2["5"]:
-                            if '8' in xSeT.DaTa_Pb2["5"]["data"]:
-                                xSeT.InPuTMsG = 'InPuT_sTarT'
-                            elif '4' in xSeT.DaTa_Pb2["5"]["data"] and 'data' in xSeT.DaTa_Pb2["5"]["data"]["4"]:
-                                xSeT.InPuTMsG = xSeT.DaTa_Pb2["5"]["data"]["4"]["data"]
-                            else:
-                                xSeT.InPuTMsG = ""
-                        else:
-                            xSeT.InPuTMsG = ""
-                    except Exception:
-                        xSeT.InPuTMsG = ""
+                        decoded = json.loads(DeCode_PackEt_Safe(xSeT.DaTa.hex()[10:]))
+                        xSeT.DaTa_Pb2 = decoded if isinstance(decoded, dict) else {}
+                    except Exception as decode_error:
+                        xSeT.DaTa_Pb2 = {}
+                        print(f"Packet decode skipped: {decode_error}")
 
-                    if '1' in xSeT.DaTa_Pb2["5"]["data"] and 'data' in xSeT.DaTa_Pb2["5"]["data"]["1"]:
-                        xSeT.DeCode_CliEnt_Uid = xSeT.DaTa_Pb2["5"]["data"]["1"]["data"]
-                        xSeT.CliEnt_Uid = EnC_Uid(xSeT.DeCode_CliEnt_Uid, Tp='Uid')
+                    root = xSeT.DaTa_Pb2.get("5", {})
+                    body = root.get("data", {}) if isinstance(root, dict) else {}
+                    if isinstance(body, dict):
+                        if "8" in body:
+                            xSeT.InPuTMsG = "InPuT_sTarT"
+                        else:
+                            message_field = body.get("4", {})
+                            if isinstance(message_field, dict) and "data" in message_field:
+                                xSeT.InPuTMsG = str(message_field.get("data") or "").strip()
+
+                        sender_field = body.get("1", {})
+                        if isinstance(sender_field, dict) and "data" in sender_field:
+                            xSeT.DeCode_CliEnt_Uid = str(sender_field.get("data") or "")
+                            if xSeT.DeCode_CliEnt_Uid:
+                                xSeT.CliEnt_Uid = EnC_Uid(xSeT.DeCode_CliEnt_Uid, Tp='Uid')
+                        else:
+                            xSeT.DeCode_CliEnt_Uid = ""
                     else:
                         xSeT.DeCode_CliEnt_Uid = ""
 
@@ -1409,6 +1192,8 @@ class xCLF():
 [e6df22][B] Telegram Official : 
 [FF69B4]@IU_IE
 
+[FF0000]البوت مصنوع لي اغتـــــــصاب الاعبين
+
 [9370DB]To See Command ?
 [0dff9a]@help
 
@@ -1418,7 +1203,7 @@ class xCLF():
                     xSeT.ReConnecT_Main(Token, tok, host, port, key, iv, host2, port2)
                     return
 
-                if xSeT.InPuTMsG in ("@start", "@help", "/help"):
+                if (xSeT.InPuTMsG or "").strip().lower() in ("@start", "@help", "/help", "!help", "help"):
                     with xSeT.socket_send_lock:
                         xSeT.CliEnts.send(xMsgPr(f'''                            
 [FFFFFF][B]تحويل وضع الفريق
@@ -1457,13 +1242,6 @@ class xCLF():
 
 [FFFFFF][B]✦ إيقاف الموسيقى والخروج من السكواد
 [FF4081]@stopsong
-
-[FFFFFF][B]أوامر السكواد الإضافية
-[00FF7F]@join  الدخول إلى الفريق
-[FF69B4]@love  أمر الحب
-[FF4081]@exit  الخروج من الفريق
-[FFD700]@5  إنشاء فريق ودعوتك
-[9370DB]@info UID  معلومات اللاعب
 ''', 2, xSeT.DeCode_CliEnt_Uid, xSeT.DeCode_CliEnt_Uid, key, iv))
                     time.sleep(0.5)
                     xSeT.ReConnecT_Main(Token, tok, host, port, key, iv, host2, port2)
@@ -1911,9 +1689,6 @@ class xCLF():
             except socket.timeout:
                 continue
             except Exception as e:
-                if getattr(xSeT, "stop_event", threading.Event()).is_set():
-                    break
-                xSeT.game_connected.clear()
                 print(f"Error => {e}")
                 xSeT.retry_count += 1
 
@@ -1941,42 +1716,29 @@ class xCLF():
         xSeT.ConnEcT_SerVer(Token, tok, host, port, key, iv, host2, port2)
 
     def ReAccoUnT(xSeT):
-        """Keep retrying a transiently failed login until explicitly stopped."""
-        delay = 5
-        while not getattr(xSeT, "stop_event", threading.Event()).is_set():
-            print(f"Restarting client for account {xSeT.id}...")
-            try:
-                if xSeT.GeNToKeNLogin():
-                    return True
-            except Exception as e:
-                print(f"Error => ReSTaRT CLiEnT! {type(e).__name__}: {e}")
-            if getattr(xSeT, "stop_event", threading.Event()).wait(delay):
-                return False
-            delay = min(60, delay * 2)
-        return False
+        print(f"Restarting client for account {xSeT.id}...")
+        time.sleep(5)
+        try:
+            xSeT.GeNToKeNLogin()
+        except Exception as e:
+            print(f"Error => ReSTaRT CLiEnT! {e}")
+            time.sleep(10)
+            while True:
+                try:
+                    xSeT.GeNToKeNLogin()
+                    break
+                except Exception as e2:
+                    print(f"Error => ReSTaRT CLiEnT retry! {e2}")
+                    time.sleep(10)
 
     def GeNToKeNLogin(xSeT):
-        # Retry temporary authentication/network failures instead of returning
-        # from the constructor and letting RA7 CONTROL mark the account stopped.
-        delay = 5
-        lg = None
-        while not getattr(xSeT, "stop_event", threading.Event()).is_set():
-            try:
-                candidate = xLogin(xSeT.id, xSeT.password, getattr(xSeT, "region", "ME"))
-                if candidate.run():
-                    lg = candidate
-                    break
-                print(f"[{xSeT.id}] Login failed; retrying in {delay}s")
-            except Exception as e:
-                print(f"[{xSeT.id}] Login error: {type(e).__name__}: {e}; retrying in {delay}s")
-            if getattr(xSeT, "stop_event", threading.Event()).wait(delay):
-                return False
-            delay = min(60, delay * 2)
-
-        if lg is None or getattr(xSeT, "stop_event", threading.Event()).is_set():
-            return False
-
+    
         try:
+            lg = xLogin(xSeT.id, xSeT.password, xSeT.region)
+            if not lg.run():
+                print(f"[{xSeT.id}] Login failed")
+                time.sleep(10)
+                return False
             xSeT.JwT_ToKen = lg.jwt
             xSeT.AccounT_Uid = lg.account_id
             xSeT.DeCode_CliEnt_Uid = str(lg.account_id)
@@ -1997,7 +1759,8 @@ class xCLF():
                                 online_tok)
             return True
         except Exception as e:
-            print(f"[{xSeT.id}] GeNToKeNLogin error: {type(e).__name__}: {e}")
+            print(f"[{xSeT.id}] GeNToKeNLogin error: {e}")
+            time.sleep(10)
             return False
 
 
@@ -2014,66 +1777,25 @@ except NameError:
 
 
 def load_accounts():
-    # Load both built-in accounts and accounts previously added through Telegram.
-    accounts_by_id = {}
-    for account in ACCOUNTS:
-        try:
-            uid = str(account['id'])
-            accounts_by_id[uid] = (uid, account['password'])
-        except (KeyError, TypeError):
-            continue
 
-    accounts_path = os.getenv('RA7_ACCOUNTS_FILE', 'ra7_accounts.json')
-    try:
-        with open(accounts_path, 'r', encoding='utf-8') as account_file:
-            saved_accounts = json.load(account_file)
-        if isinstance(saved_accounts, list):
-            for account in saved_accounts:
-                if not isinstance(account, dict) or not account.get('id') or not account.get('password'):
-                    continue
-                uid = str(account['id'])
-                accounts_by_id[uid] = (uid, account['password'])
-    except FileNotFoundError:
-        pass
-    except Exception as exc:
-        print(f"[Accounts] Could not load Telegram accounts: {type(exc).__name__}: {exc}", flush=True)
-
-    return list(accounts_by_id.values())
+    return [(a['id'], a['password']) for a in ACCOUNTS]
 
 
 def main():
-    # Start Telegram control in the same process as the game accounts.
-    telegram_thread = None
-    try:
-        from telegram_control import start_telegram_control
-        telegram_thread = start_telegram_control(
-            xCLF,
-            connected_clients,
-            connected_clients_lock,
-            send_friend_request,
-            run_async,
-        )
-    except Exception as exc:
-        print(f"[Telegram] Failed to start: {type(exc).__name__}: {exc}", flush=True)
-
     try:
         print(render('ravX', colors=['white', 'red'], align='center'))
     except Exception:
         pass
     accounts = load_accounts()
+    if not accounts:
+        print("[red]No accounts found in ACCOUNTS[/red]")
+        return
     threads = []
     for u, p in accounts:
         t = Thread(target=lambda uid=u, pw=p: _run_account(uid, pw), daemon=True)
         t.start()
         threads.append(t)
         time.sleep(0.8)
-
-    if not threads:
-        print("[Accounts] No saved game accounts; keeping the process alive for Telegram account additions.", flush=True)
-        if telegram_thread is not None:
-            telegram_thread.join()
-        return
-
     for t in threads:
         t.join()
 
