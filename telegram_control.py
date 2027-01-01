@@ -333,7 +333,7 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
 
-    thread = threading.Thread(target=app.run_polling, kwargs={'drop_pending_updates': True, 'stop_signals': None}, name='ra7-telegram-control', daemon=True)
+    thread = threading.Thread(target=app.run_polling, kwargs={'drop_pending_updates': True, 'stop_signals': ()}, name='ra7-telegram-control', daemon=True)
     thread.start()
     print('[Telegram] لوحة RA7 CONTROL بدأت.')
     return thread
