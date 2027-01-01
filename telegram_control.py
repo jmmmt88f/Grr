@@ -192,8 +192,10 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             rows = list(clients.items())
         lines = []
         for key, client in rows[:100]:
-            online = bool(getattr(client, 'JwT_ToKen', None) and getattr(client, 'CliEnts', None))
-            lines.append(f"• {key}: {'🟢 متصل' if online else '🟡 قيد التشغيل/غير متصل'}")
+            game_ok = bool(getattr(getattr(client, 'game_connected', None), 'is_set', lambda: False)())
+            online_ok = bool(getattr(getattr(client, 'online_connected', None), 'is_set', lambda: False)())
+            online = game_ok and online_ok
+            lines.append(f"• {key}: {'🟢 متصل' if online else '🔴 غير متصل / يعيد الاتصال'}")
         await q.edit_message_text('📊 حالة الحسابات:\n' + ('\n'.join(lines) if lines else 'لا توجد حسابات قيد التشغيل.'), reply_markup=_main_keyboard(owner))
     elif action == 'friend_select':
         clients = _RUNTIME.get('connected_clients', {})
