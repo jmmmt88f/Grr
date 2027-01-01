@@ -211,8 +211,21 @@ def _friend_varint(value):
             return bytes(out)
 
 
+def _friend_varint(value):
+    value = int(value)
+    out = bytearray()
+    while True:
+        byte = value & 0x7f
+        value >>= 7
+        if value:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
 async def send_friend_request(target_uid, token, author_uid=None, region=None):
-    """Send a friend request from the selected in-game account, not the panel owner."""
+    """Send a friend request from the selected in-game account."""
     try:
         target_uid = int(target_uid)
         author_uid = int(author_uid or admin_uid)
