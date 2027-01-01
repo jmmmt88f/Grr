@@ -291,9 +291,23 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 rows = list(clients.items())
         else:
             rows = list(clients.items())
-        rows = [(k, c) for k, c in rows if getattr(c, 'JwT_ToKen', None)]
+        def _friend_ready(client):
+            game_event = getattr(client, 'game_connected', None)
+            online_event = getattr(client, 'online_connected', None)
+            if not (game_event and game_event.is_set() and online_event and online_event.is_set()
+                    and getattr(client, 'JwT_ToKen', None)):
+                return False
+            for attr in ('CliEnts', 'CliEnts2'):
+                sock = getattr(client, attr, None)
+                try:
+                    if sock is None or sock.fileno() < 0:
+                        return False
+                except Exception:
+                    return False
+            return True
+        rows = [(k, c) for k, c in rows if _friend_ready(c)]
         if not rows:
-            await q.edit_message_text('❌ لا يوجد حساب متصل لإرسال طلب الصداقة.', reply_markup=_main_keyboard(owner)); return
+            await q.edit_message_text('❌ لا يوجد حساب متصل فعلياً داخل اللعبة لإرسال طلب الصداقة.', reply_markup=_main_keyboard(owner)); return
         buttons = [[InlineKeyboardButton(f"🎮 {getattr(c, 'Name', k)} — {k}", callback_data=f'friend_account:{k}')] for k, c in rows[:50]]
         await q.edit_message_text('اختر الحساب الذي سيرسل طلب الصداقة:', reply_markup=InlineKeyboardMarkup(buttons))
     elif action.startswith('friend_account:'):
@@ -380,6 +394,19 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         client = clients.get(account_id)
         if not client or not getattr(client, 'JwT_ToKen', None):
             await update.effective_message.reply_text('❌ الحساب المختار غير متصل حالياً.'); return
+        game_event = getattr(client, 'game_connected', None)
+        online_event = getattr(client, 'online_connected', None)
+        try:
+            sockets_ready = all(
+                getattr(client, attr, None) is not None
+                and getattr(client, attr).fileno() >= 0
+                for attr in ('CliEnts', 'CliEnts2')
+            )
+        except Exception:
+            sockets_ready = False
+        if not (game_event and game_event.is_set() and online_event and online_event.is_set() and sockets_ready):
+            await update.effective_message.reply_text('❌ الحساب المختار فقد الاتصال داخل اللعبة. أعد تشغيله ثم جرّب مجدداً.')
+            return
         try:
             ok, result = await asyncio.to_thread(_RUNTIME['send_friend'], value, client.JwT_ToKen, getattr(client, 'AccounT_Uid', None) or getattr(client, 'id', account_id))
             await update.effective_message.reply_text(('✅ ' if ok else '❌ ') + str(result), reply_markup=_main_keyboard(owner))
