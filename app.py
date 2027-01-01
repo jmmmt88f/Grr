@@ -1247,13 +1247,23 @@ class xCLF():
                             if command in ("@help", "help", "/help", "@start", "/start"):
                                 private_help = """[FFFFFF][B]✦ RA7 BOT — PRIVATE COMMANDS ✦
 [00FFFF]@help  عرض قائمة الأوامر
-[00FF7F]@5 / @6  إنشاء فريق ودعوتك
-[FFD700]@add UID  إرسال طلب صداقة
-[FFD700]@remove UID  حذف صديق (للمالك)
-[00FFFF]@song TEAMCODE NAME  تشغيل الموسيقى داخل السكواد
-[FF4081]@stopsong  إيقاف الموسيقى
-[9370DB]@get UID  معلومات اللاعب
-[FFFFFF]لأوامر السكواد الأخرى استخدم @help داخل شات الفريق.
+[00FF7F]@5x UID  تحويل وضع الفريق
+[00FF7F]@6x UID  تحويل وضع الفريق
+[8a0dff]@spam UID  سبام على لاعب
+[0dfff7]@stop UID  إيقاف السبام على لاعب
+[f70dff]@lag TEAMCODE  وضع الفريق في الاق
+[9370db]@mc MESSAGE  إرسال رسائل ملونة
+[ffa20d]@up TEAMCODE MESSAGE  إرسال رسائل تسجيل دخول
+[e62f22]@get UID  معلومات اللاعب
+[22e650]@add UID  إرسال طلب صداقة (للمطور)
+[8a0dff]@remove UID  حذف طلب صداقة (للمطور)
+[08D9D6]@song TEAMCODE NAME  تشغيل الموسيقى داخل السكواد
+[FF4081]@stopsong  إيقاف الموسيقى والخروج من السكواد
+[00FF7F]@join  الدخول إلى الفريق
+[FF69B4]@love  أمر الحب
+[FF4081]@exit  الخروج من الفريق
+[FFD700]@5  إنشاء فريق ودعوتك
+[9370DB]@info UID  معلومات اللاعب
 [00FFFF]@jmt8f"""
                                 reply = xPrivateMsgPr(private_help, 2, int(private_uid), int(private_uid), key, iv)
                                 with xSeT.socket_send_lock:
@@ -1311,8 +1321,6 @@ class xCLF():
 [e6df22][B] Telegram Official : 
 [FF69B4]@IU_IE
 
-[FF0000]البوت مصنوع لي اغتـــــــصاب الاعبين
-
 [9370DB]To See Command ?
 [0dff9a]@help
 
@@ -1361,6 +1369,13 @@ class xCLF():
 
 [FFFFFF][B]✦ إيقاف الموسيقى والخروج من السكواد
 [FF4081]@stopsong
+
+[FFFFFF][B]أوامر السكواد الإضافية
+[00FF7F]@join  الدخول إلى الفريق
+[FF69B4]@love  أمر الحب
+[FF4081]@exit  الخروج من الفريق
+[FFD700]@5  إنشاء فريق ودعوتك
+[9370DB]@info UID  معلومات اللاعب
 ''', 2, xSeT.DeCode_CliEnt_Uid, xSeT.DeCode_CliEnt_Uid, key, iv))
                     time.sleep(0.5)
                     xSeT.ReConnecT_Main(Token, tok, host, port, key, iv, host2, port2)
