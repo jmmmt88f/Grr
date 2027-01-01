@@ -1249,8 +1249,8 @@ class xCLF():
                                 and private_text and str(private_uid) != str(xSeT.DeCode_CliEnt_Uid)):
                             print(f"PRIVATE_CHAT_RX uid={private_uid} text={private_text[:120]!r}")
                             # Normalize hidden Unicode/direction marks and accept command arguments.
-                            command_text = re.sub(r"[\\u200b-\\u200f\\u202a-\\u202e\\ufeff]", "", private_text)
-                            command_text = command_text.replace("\\xa0", " ").strip().lower()
+                            command_text = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", private_text)
+                            command_text = command_text.replace("\u00a0", " ").strip().lower()
                             command = command_text.split(maxsplit=1)[0] if command_text else ""
                             if command in ("@help", "help", "/help", "@start", "/start"):
                                 private_help = """[FFFFFF][B]✦ RA7 BOT — PRIVATE COMMANDS ✦
