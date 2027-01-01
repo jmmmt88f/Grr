@@ -1248,7 +1248,10 @@ class xCLF():
                         if (private_uid is not None and private_type not in (0, 1)
                                 and private_text and str(private_uid) != str(xSeT.DeCode_CliEnt_Uid)):
                             print(f"PRIVATE_CHAT_RX uid={private_uid} text={private_text[:120]!r}")
-                            command = private_text.strip().lower()
+                            # Normalize hidden Unicode/direction marks and accept command arguments.
+                            command_text = re.sub(r"[\\u200b-\\u200f\\u202a-\\u202e\\ufeff]", "", private_text)
+                            command_text = command_text.replace("\\xa0", " ").strip().lower()
+                            command = command_text.split(maxsplit=1)[0] if command_text else ""
                             if command in ("@help", "help", "/help", "@start", "/start"):
                                 private_help = """[FFFFFF][B]✦ RA7 BOT — PRIVATE COMMANDS ✦
 [FFFFFF][B]تحويل وضع الفريق
