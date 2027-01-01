@@ -303,6 +303,8 @@ class xCLF():
         xSeT.new_squad_event = threading.Event()
         xSeT.stop_secondary = threading.Event()
         xSeT.stop_event = threading.Event()
+        # Signals only after the game chat socket completes its initial handshake.
+        xSeT.game_connected = threading.Event()
 
         # Music has its own asyncio loop so audio processing never blocks TCP chat.
         xSeT.Login_Data_Raw = None
@@ -1179,6 +1181,7 @@ class xCLF():
 
         
         while not getattr(xSeT, "stop_event", threading.Event()).is_set():
+            xSeT.game_connected.clear()
             try:
                 print(f"Connect chat {host}:{port} online {host2}:{port2}")
                 xSeT.CliEnts = socket.create_connection((host, int(port)), timeout=15)
@@ -1203,6 +1206,8 @@ class xCLF():
                     except Exception:
                         xSeT.DaTa = b""
                 if xSeT.DaTa:
+                    xSeT.game_connected.set()
+                    print(f"[{xSeT.id}] Game connection handshake completed.", flush=True)
                     break
                 else:
                     print("No response from server, retrying...")
@@ -1303,6 +1308,7 @@ class xCLF():
                         print(f"PRIVATE_CHAT_PARSE_ERROR: {private_error}")
 
                 if len(xSeT.DaTa) == 0:
+                    xSeT.game_connected.clear()
                     try:
                         xSeT.CliEnts.close()
                         xSeT.Stop_Secondary()
@@ -1849,6 +1855,7 @@ class xCLF():
             except Exception as e:
                 if getattr(xSeT, "stop_event", threading.Event()).is_set():
                     break
+                xSeT.game_connected.clear()
                 print(f"Error => {e}")
                 xSeT.retry_count += 1
 
@@ -1949,15 +1956,39 @@ except NameError:
 
 
 def load_accounts():
+    # Load both built-in accounts and accounts previously added through Telegram.
+    accounts_by_id = {}
+    for account in ACCOUNTS:
+        try:
+            uid = str(account['id'])
+            accounts_by_id[uid] = (uid, account['password'])
+        except (KeyError, TypeError):
+            continue
 
-    return [(a['id'], a['password']) for a in ACCOUNTS]
+    accounts_path = os.getenv('RA7_ACCOUNTS_FILE', 'ra7_accounts.json')
+    try:
+        with open(accounts_path, 'r', encoding='utf-8') as account_file:
+            saved_accounts = json.load(account_file)
+        if isinstance(saved_accounts, list):
+            for account in saved_accounts:
+                if not isinstance(account, dict) or not account.get('id') or not account.get('password'):
+                    continue
+                uid = str(account['id'])
+                accounts_by_id[uid] = (uid, account['password'])
+    except FileNotFoundError:
+        pass
+    except Exception as exc:
+        print(f"[Accounts] Could not load Telegram accounts: {type(exc).__name__}: {exc}", flush=True)
+
+    return list(accounts_by_id.values())
 
 
 def main():
-    # Start the Telegram control bot in the same process as the game accounts.
+    # Start Telegram control in the same process as the game accounts.
+    telegram_thread = None
     try:
         from telegram_control import start_telegram_control
-        start_telegram_control(
+        telegram_thread = start_telegram_control(
             xCLF,
             connected_clients,
             connected_clients_lock,
@@ -1972,15 +2003,19 @@ def main():
     except Exception:
         pass
     accounts = load_accounts()
-    if not accounts:
-        print("[red]No accounts found in ACCOUNTS[/red]")
-        return
     threads = []
     for u, p in accounts:
         t = Thread(target=lambda uid=u, pw=p: _run_account(uid, pw), daemon=True)
         t.start()
         threads.append(t)
         time.sleep(0.8)
+
+    if not threads:
+        print("[Accounts] No saved game accounts; keeping the process alive for Telegram account additions.", flush=True)
+        if telegram_thread is not None:
+            telegram_thread.join()
+        return
+
     for t in threads:
         t.join()
 
