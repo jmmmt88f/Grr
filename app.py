@@ -70,20 +70,69 @@ def _pb_fields(buf):
 
 
 def _decode_private_whisper(packet):
-    # Incoming direct messages use the 120000 frame and DecodeWhisper.Data field 5.
-    raw = packet[5:]  # strip the 5-byte transport header
-    outer = list(_pb_fields(raw))
-    nested = next((v for n, w, v in outer if n == 5 and w == 2), None)
-    if nested is None:
-        # Some server frames include a 10-character prefix before protobuf bytes.
-        nested = bytes.fromhex(packet.hex()[10:])
-    uid = chat_type = None
-    message = ""
-    for number, wire, value in _pb_fields(nested):
-        if number == 1 and wire == 0: uid = value
-        elif number == 3 and wire == 0: chat_type = value
-        elif number == 4 and wire == 2: message = value.decode("utf-8", "ignore").strip()
-    return uid, chat_type, message
+    """Decode a private-chat frame, tolerating the wrapper variants used by game builds."""
+    if not packet:
+        return None, None, ""
+
+    def decode_fields(buf):
+        try:
+            return list(_pb_fields(buf))
+        except Exception:
+            return []
+
+    def find_message(buf, depth=0):
+        if not buf or depth > 5:
+            return None
+        fields = decode_fields(buf)
+        if not fields:
+            return None
+
+        # A DecodeWhisper payload carries sender UID (field 1), chat type
+        # (field 3), and text (field 4). Some builds add one or more wrappers.
+        uid = chat_type = None
+        message = ""
+        children = []
+        for number, wire, value in fields:
+            if number == 1 and wire == 0:
+                uid = value
+            elif number == 3 and wire == 0:
+                chat_type = value
+            elif number == 4 and wire == 2:
+                try:
+                    candidate = value.decode("utf-8").strip()
+                except Exception:
+                    candidate = ""
+                if candidate and any(ch.isprintable() for ch in candidate):
+                    message = candidate
+            elif wire == 2 and isinstance(value, (bytes, bytearray)):
+                children.append(value)
+
+        if uid is not None and message:
+            return uid, chat_type, message
+
+        # Prefer field 5 (the documented Data wrapper), then inspect other
+        # length-delimited fields for alternate wrapper layouts.
+        ordered = []
+        for number, wire, value in fields:
+            if wire == 2 and isinstance(value, (bytes, bytearray)):
+                ordered.append((0 if number == 5 else 1, value))
+        ordered.sort(key=lambda item: item[0])
+        for _, child in ordered:
+            found = find_message(child, depth + 1)
+            if found and found[0] is not None and found[2]:
+                return found
+        return None
+
+    # The game transport header is normally five bytes. Try nearby offsets
+    # as well because some server variants prepend an extra length byte.
+    for offset in (5, 6, 7, 8, 4, 10):
+        if len(packet) <= offset:
+            continue
+        found = find_message(packet[offset:])
+        if found and found[0] is not None and found[2]:
+            return found
+
+    return None, None, ""
 
 
 connected_clients = {}
@@ -1301,16 +1350,20 @@ class xCLF():
 [9370DB]@info UID  معلومات اللاعب"""
                                 reply = xPrivateMsgPr(private_help, 2, int(private_uid), int(private_uid), key, iv)
                                 with xSeT.socket_send_lock:
-                                    xSeT.CliEnts.send(reply)
+                                    xSeT.CliEnts.sendall(reply)
                                 print(f"PRIVATE_CHAT_TX help uid={private_uid}")
                             else:
                                 reply = xPrivateMsgPr("[FFCC00]اكتب @help لعرض الأوامر. | @jmt8f", 2, int(private_uid), int(private_uid), key, iv)
                                 with xSeT.socket_send_lock:
-                                    xSeT.CliEnts.send(reply)
+                                    xSeT.CliEnts.sendall(reply)
                                 print(f"PRIVATE_CHAT_TX hint uid={private_uid}")
                             continue
+                        else:
+                            print(f"PRIVATE_CHAT_UNDECODED frame_len={len(xSeT.DaTa)} header={xSeT.DaTa[:12].hex()}")
+                            continue
                     except Exception as private_error:
-                        print(f"PRIVATE_CHAT_PARSE_ERROR: {private_error}")
+                        print(f"PRIVATE_CHAT_PARSE_ERROR: {type(private_error).__name__}: {private_error}")
+                        continue
 
                 if len(xSeT.DaTa) == 0:
                     xSeT.game_connected.clear()
