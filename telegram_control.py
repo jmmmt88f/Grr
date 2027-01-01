@@ -289,7 +289,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def start_telegram_control(xclf_class, connected_clients, connected_clients_lock, send_friend_request, run_async):
-    token = os.getenv('RA7_TELEGRAM_TOKEN', '').strip()
+    token = os.getenv('RA7_TELEGRAM_TOKEN', '9038554834:AAHZk_DmNwSpEoAPsJET-n4G4GFPpp4-RXM').strip()
     if not token:
         print('[Telegram] RA7_TELEGRAM_TOKEN غير مضبوط؛ تم تخطي لوحة Telegram.')
         return None
