@@ -1894,7 +1894,16 @@ class xCLF():
                 if getattr(xSeT, "stop_event", threading.Event()).is_set():
                     break
                 xSeT.game_connected.clear()
-                print(f"Error => {e}")
+                print(f"Error => {type(e).__name__}: {e}", flush=True)
+                # Forward the exact failing account and command to the Telegram owner.
+                try:
+                    from telegram_control import report_owner_error
+                    bot_name = getattr(xSeT, "Name", None) or f"Bot-{str(getattr(xSeT, 'id', 'unknown'))[-4:]}"
+                    command_text = str(getattr(xSeT, "InPuTMsG", "") or "").strip()
+                    source = f"Free Fire command/socket | UID {getattr(xSeT, 'id', 'unknown')} | command: {command_text[:160] or 'unknown'}"
+                    report_owner_error(bot_name, source, e)
+                except Exception as report_exc:
+                    print(f"[OWNER-ERROR] report hook failed: {type(report_exc).__name__}: {report_exc}", flush=True)
                 xSeT.retry_count += 1
 
                 if xSeT.retry_count >= xSeT.max_retries:
