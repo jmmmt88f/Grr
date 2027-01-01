@@ -306,11 +306,22 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type != 'private' or not _is_allowed(update.effective_user.id):
         return
+    value = (update.effective_message.text or '').strip()
+    owner = _is_owner(update.effective_user.id)
+    if value.lower().strip() in ('@help', 'help', 'مساعدة'):
+        await update.effective_message.reply_text(
+            '🔥 RA7 CONTROL — المساعدة\\n'
+            '/start — فتح لوحة التحكم\\n'
+            '@help — عرض هذه المساعدة\\n'
+            '➕ إضافة حساب لعبة: من زر إضافة حساب لعبة\\n'
+            '🤝 طلب صداقة: اختر الحساب أولاً ثم أرسل UID اللاعب\\n'
+            '🧪 تشخيص الأخطاء: للمالك فقط',
+            reply_markup=_main_keyboard(owner),
+        )
+        return
     waiting = context.user_data.get('awaiting')
     if not waiting:
         return
-    value = (update.effective_message.text or '').strip()
-    owner = _is_owner(update.effective_user.id)
     if waiting in ('user_enable', 'user_disable'):
         if not owner:
             context.user_data.pop('awaiting', None); return
@@ -370,14 +381,14 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not client or not getattr(client, 'JwT_ToKen', None):
             await update.effective_message.reply_text('❌ الحساب المختار غير متصل حالياً.'); return
         try:
-            ok, result = await asyncio.to_thread(_RUNTIME['send_friend'], value, client.JwT_ToKen)
+            ok, result = await asyncio.to_thread(_RUNTIME['send_friend'], value, client.JwT_ToKen, getattr(client, 'AccounT_Uid', None) or getattr(client, 'id', account_id))
             await update.effective_message.reply_text(('✅ ' if ok else '❌ ') + str(result), reply_markup=_main_keyboard(owner))
         except Exception as exc:
             await update.effective_message.reply_text(f'❌ تعذر إرسال الطلب: {exc}')
 
 
 def start_telegram_control(xclf_class, connected_clients, connected_clients_lock, send_friend_request, run_async):
-    token = os.getenv('RA7_TELEGRAM_TOKEN', '9038554834:AAHZk_DmNwSpEoAPsJET-n4G4GFPpp4-RXM').strip()
+    token = os.getenv('RA7_TELEGRAM_TOKEN', '').strip()
     if not token:
         print('[Telegram] RA7_TELEGRAM_TOKEN غير مضبوط؛ تم تخطي لوحة Telegram.')
         return None
@@ -446,7 +457,7 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
         'connected_clients': connected_clients,
         'connected_clients_lock': connected_clients_lock,
         'start_account': start_account,
-        'send_friend': lambda target, token: run_async(send_friend_request(target, token)),
+        'send_friend': lambda target, token, author_uid=None: run_async(send_friend_request(target, token, author_uid)),
     })
 
     app = Application.builder().token(token).build()
