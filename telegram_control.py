@@ -125,6 +125,7 @@ def _main_keyboard(owner=False):
             [InlineKeyboardButton('🔓 تفعيل مستخدم', callback_data='user_enable'),
              InlineKeyboardButton('🔒 إلغاء تفعيل', callback_data='user_disable')],
             [InlineKeyboardButton('👑 معلومات المالك', callback_data='owner_info')],
+            [InlineKeyboardButton('🧪 تشخيص الأخطاء — كل البوتات', callback_data='diagnostics')],
         ])
     rows.append([InlineKeyboardButton('🔄 تحديث', callback_data='refresh')])
     return InlineKeyboardMarkup(rows)
@@ -192,6 +193,59 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     action = q.data
     if action == 'refresh':
         await q.edit_message_text('🔥 RA7 CONTROL\nاختر العملية المطلوبة:', reply_markup=_main_keyboard(owner))
+    elif action == 'diagnostics':
+        if not owner:
+            await _deny(update); return
+        clients = _RUNTIME.get('connected_clients', {})
+        lock = _RUNTIME.get('connected_clients_lock')
+        if lock:
+            with lock:
+                rows = list(clients.items())
+        else:
+            rows = list(clients.items())
+        account_threads = _ACCOUNT_THREADS
+        lines = [
+            '🧪 <b>تقرير تشخيص RA7 CONTROL</b>',
+            f'📦 عدد الحسابات المسجلة في الذاكرة: <b>{len(rows)}</b>',
+            f'🤖 خيط تيليجرام: <b>{"يعمل" if _RUNTIME.get("telegram_loop") and not _RUNTIME["telegram_loop"].is_closed() else "غير جاهز"}</b>',
+            '',
+        ]
+        if not rows:
+            lines.append('لا توجد حسابات لعبة محملة حالياً.')
+        for key, client in rows[:80]:
+            name = str(getattr(client, 'Name', None) or f'Bot-{str(key)[-4:]}')
+            game_event = getattr(client, 'game_connected', None)
+            online_event = getattr(client, 'online_connected', None)
+            game_ok = bool(game_event and game_event.is_set())
+            online_ok = bool(online_event and online_event.is_set())
+            sock = getattr(client, 'CliEnts', None)
+            sock2 = getattr(client, 'CliEnts2', None)
+            try:
+                socket1 = 'مفتوح' if sock and sock.fileno() >= 0 else 'مغلق'
+            except Exception:
+                socket1 = 'غير معروف'
+            try:
+                socket2 = 'مفتوح' if sock2 and sock2.fileno() >= 0 else 'مغلق'
+            except Exception:
+                socket2 = 'غير معروف'
+            worker = account_threads.get(str(key))
+            worker_state = 'يعمل' if worker and worker.is_alive() else 'متوقف/غير مسجل'
+            last_error = str(getattr(client, 'last_error', '') or 'لا يوجد خطأ مسجل')
+            last_command = str(getattr(client, 'InPuTMsG', '') or 'لا يوجد')
+            lines.extend([
+                f'🤖 <b>{name}</b> | UID: <code>{key}</code>',
+                f'🧵 عامل الحساب: {worker_state}',
+                f'🎮 اتصال اللعبة: {"🟢 متصل" if game_ok else "🔴 غير متصل"} | Socket: {socket1}',
+                f'🌐 الاتصال الثانوي: {"🟢 متصل" if online_ok else "🔴 غير متصل"} | Socket: {socket2}',
+                f'⌨️ آخر أمر ظاهر: <code>{last_command[:180]}</code>',
+                f'⚠️ آخر خطأ: <code>{last_error[:700]}</code>',
+                '',
+            ])
+        report = '\n'.join(lines)
+        # Telegram limits messages to 4096 characters.
+        for start in range(0, len(report), 3900):
+            await q.message.reply_text(report[start:start + 3900], parse_mode='HTML')
+        return
     elif action == 'owner_info':
         if not owner:
             await _deny(update); return
