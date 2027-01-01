@@ -1357,10 +1357,10 @@ class xCLF():
                 # Free Fire may include invisible direction/zero-width characters.
                 if xSeT.InPuTMsG and not str(xSeT.InPuTMsG).startswith('InPuT_sTarT'):
                     xSeT.InPuTMsG = re.sub(
-                        r"[\\u200b-\\u200f\\u202a-\\u202e\\ufeff]",
+                        r"[\u200b-\u200f\u202a-\u202e\ufeff]",
                         "",
                         str(xSeT.InPuTMsG)
-                    ).replace("\\u00a0", " ").strip().lower()
+                    ).replace("\u00a0", " ").strip().lower()
 
                 if xSeT.InPuTMsG.startswith('InPuT_sTarT'):
                     with xSeT.socket_send_lock:
