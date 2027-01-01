@@ -299,25 +299,45 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
     def start_account(uid, password):
         import time
         account_key = str(uid)
+
+        def game_session_started(client):
+            # The primary game/chat handshake is the real login milestone.
+            # The secondary Online socket reconnects independently and must not
+            # cause a valid game session to be rejected by the Telegram panel.
+            event = getattr(client, 'game_connected', None)
+            sock = getattr(client, 'CliEnts', None)
+            secondary = getattr(client, 'secondary_thread', None)
+            try:
+                socket_ready = sock is not None and sock.fileno() >= 0
+            except Exception:
+                socket_ready = False
+            return bool(event and event.is_set() and socket_ready
+                        and secondary and secondary.is_alive())
+
         with connected_clients_lock:
             client = connected_clients.get(account_key)
-        if client and getattr(client, 'game_connected', None) and getattr(client, 'online_connected', None):
-            if client.game_connected.is_set() and client.online_connected.is_set():
-                return True, getattr(client, 'Name', account_key)
-            # Do not create a second login worker while the first one is reconnecting.
-            thread = _ACCOUNT_THREADS.get(account_key)
-            if thread and thread.is_alive():
-                deadline = time.time() + 60
-                while time.time() < deadline:
-                    if client.game_connected.is_set() and client.online_connected.is_set():
-                        return True, getattr(client, 'Name', account_key)
-                    time.sleep(0.5)
-                return False, 'الحساب لم يكمل اتصال اللعبة والاتصال Online؛ لم يتم اعتباره متصلاً.'
+
+        if client and game_session_started(client):
+            return True, getattr(client, 'Name', account_key)
+
+        # Reuse an existing login worker instead of creating a duplicate.
+        thread = _ACCOUNT_THREADS.get(account_key)
+        if thread and thread.is_alive():
+            deadline = time.time() + 60
+            while time.time() < deadline:
+                with connected_clients_lock:
+                    client = connected_clients.get(account_key)
+                if client and game_session_started(client):
+                    return True, getattr(client, 'Name', account_key)
+                time.sleep(0.5)
+            return False, 'تم تسجيل الدخول لكن اتصال اللعبة الأساسي لم يكتمل خلال المهلة.'
+
         def worker():
             try:
                 xclf_class(account_key, password)
             except Exception as exc:
                 print(f'[Telegram account {uid}] {type(exc).__name__}: {exc}', flush=True)
+
         thread = threading.Thread(target=worker, name=f'ra7-account-{uid}', daemon=True)
         thread.start()
         _ACCOUNT_THREADS[account_key] = thread
@@ -325,14 +345,12 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
         while time.time() < deadline:
             with connected_clients_lock:
                 client = connected_clients.get(account_key)
-            if (client and getattr(client, 'game_connected', None)
-                    and getattr(client, 'online_connected', None)
-                    and client.game_connected.is_set() and client.online_connected.is_set()):
+            if client and game_session_started(client):
                 return True, getattr(client, 'Name', account_key)
             if not thread.is_alive():
                 break
             time.sleep(0.5)
-        return False, 'لم يكتمل اتصال اللعبة وOnline خلال المهلة؛ لم يتم حفظ الحساب كمتصل.'
+        return False, 'لم يكتمل تسجيل دخول اللعبة الأساسي خلال المهلة؛ لم يتم حفظ الحساب.'
 
     _RUNTIME.update({
         'connected_clients': connected_clients,
