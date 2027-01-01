@@ -774,3 +774,8 @@ class xLogin:
 # ================== ALIASES ==================
 generate_packet = GeneRaTePk
 create_proto = CrEaTe_ProTo
+
+# Private chat uses the same protobuf chat envelope as xMsgPr.
+# Keep this wrapper name for app.py's direct-message handler.
+def xPrivateMsgPr(Msg, Tp, Tp2, id, K, V):
+    return xMsgPr(Msg, Tp, Tp2, id, K, V)
