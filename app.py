@@ -1894,6 +1894,8 @@ class xCLF():
                 if getattr(xSeT, "stop_event", threading.Event()).is_set():
                     break
                 xSeT.game_connected.clear()
+                xSeT.last_error = f"{type(e).__name__}: {e}"
+                xSeT.last_error_at = time.strftime("%Y-%m-%d %H:%M:%S")
                 print(f"Error => {type(e).__name__}: {e}", flush=True)
                 # Forward the exact failing account and command to the Telegram owner.
                 try:
