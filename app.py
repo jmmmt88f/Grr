@@ -1245,8 +1245,9 @@ class xCLF():
                 if xSeT.DaTa and xSeT.DaTa.hex().startswith("120000"):
                     try:
                         private_uid, private_type, private_text = _decode_private_whisper(xSeT.DaTa)
-                        if (private_uid is not None and private_type not in (0, 1)
-                                and private_text and str(private_uid) != str(xSeT.DeCode_CliEnt_Uid)):
+                        # Accept private messages for every chat_type used by the game protocol.
+                        if (private_uid is not None and private_text
+                                and str(private_uid) != str(xSeT.DeCode_CliEnt_Uid)):
                             print(f"PRIVATE_CHAT_RX uid={private_uid} text={private_text[:120]!r}")
                             command = private_text.strip().lower()
                             if command in ("@help", "help", "/help", "@start", "/start"):
