@@ -76,6 +76,38 @@ def _is_owner(user_id):
     return str(_read_data().get('owner_id')) == str(user_id)
 
 
+def report_owner_error(bot_name, source, exc):
+    """Send uncaught runtime errors to the configured Telegram owner."""
+    try:
+        owner_id = _read_data().get('owner_id')
+        loop = _RUNTIME.get('telegram_loop')
+        app = _RUNTIME.get('telegram_app')
+        if not owner_id or not loop or not app or loop.is_closed():
+            print(f'[OWNER-ERROR] {bot_name} | {source} | {type(exc).__name__}: {exc}', flush=True)
+            return False
+        detail = str(exc) or repr(exc)
+        message = (
+            '🚨 <b>RA7 CONTROL — خطأ في البوت</b>\\n'
+            f'🤖 <b>البوت:</b> <code>{str(bot_name)[:100]}</code>\\n'
+            f'📍 <b>المكان:</b> {str(source)[:120]}\\n'
+            f'⚠️ <b>الخطأ:</b> <code>{type(exc).__name__}</code>\\n'
+            f'📝 <b>التفاصيل:</b> <code>{detail[:2500]}</code>'
+        )
+        future = asyncio.run_coroutine_threadsafe(
+            app.bot.send_message(chat_id=int(owner_id), text=message, parse_mode='HTML'),
+            loop,
+        )
+        # Do not block a game worker waiting for Telegram delivery.
+        future.add_done_callback(
+            lambda done: print(f'[OWNER-ERROR] delivery failed: {done.exception()}', flush=True)
+            if done.exception() else None
+        )
+        return True
+    except Exception as send_exc:
+        print(f'[OWNER-ERROR] notification failed: {type(send_exc).__name__}: {send_exc}', flush=True)
+        return False
+
+
 def _is_allowed(user_id):
     data = _read_data()
     return _is_owner(user_id) or str(user_id) in {str(x) for x in data.get('enabled_users', [])}
@@ -337,6 +369,10 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
                 xclf_class(account_key, password)
             except Exception as exc:
                 print(f'[Telegram account {uid}] {type(exc).__name__}: {exc}', flush=True)
+                with connected_clients_lock:
+                    failed_client = connected_clients.get(account_key)
+                bot_name = getattr(failed_client, 'Name', f'Bot-{str(uid)[-4:]}')
+                report_owner_error(bot_name, f'تشغيل حساب اللعبة UID {uid}', exc)
 
         thread = threading.Thread(target=worker, name=f'ra7-account-{uid}', daemon=True)
         thread.start()
@@ -353,6 +389,7 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
         return False, 'لم يكتمل تسجيل دخول اللعبة الأساسي خلال المهلة؛ لم يتم حفظ الحساب.'
 
     _RUNTIME.update({
+        'telegram_app': app,
         'connected_clients': connected_clients,
         'connected_clients_lock': connected_clients_lock,
         'start_account': start_account,
@@ -371,11 +408,13 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
     def _polling_worker():
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
+        _RUNTIME['telegram_loop'] = loop
         try:
             app.run_polling(drop_pending_updates=True, stop_signals=())
         except Exception as exc:
             import traceback
             print(f'[Telegram] Polling stopped: {type(exc).__name__}: {exc}', flush=True)
+            report_owner_error('Telegram Control Bot', 'تشغيل استقبال رسائل تيليجرام (Polling)', exc)
             traceback.print_exc()
         finally:
             try:
