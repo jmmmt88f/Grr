@@ -1325,7 +1325,8 @@ class xCLF():
                         ResTarT_BoT()
                         return
 
-                if len(xSeT.DaTa.hex()) > 4 and '1200' in xSeT.DaTa.hex()[0:4] and 900 > len(xSeT.DaTa.hex()) > 100:
+                packet_hex = xSeT.DaTa.hex()
+                if packet_hex.startswith("1200") and len(packet_hex) > 10:
                     if b"***" in xSeT.DaTa:
                         xSeT.DaTa = xSeT.DaTa.replace(b"***", b"106")
 
@@ -1343,10 +1344,13 @@ class xCLF():
                     except Exception:
                         xSeT.InPuTMsG = ""
 
-                    if '1' in xSeT.DaTa_Pb2["5"]["data"] and 'data' in xSeT.DaTa_Pb2["5"]["data"]["1"]:
-                        xSeT.DeCode_CliEnt_Uid = xSeT.DaTa_Pb2["5"]["data"]["1"]["data"]
-                        xSeT.CliEnt_Uid = EnC_Uid(xSeT.DeCode_CliEnt_Uid, Tp='Uid')
-                    else:
+                    try:
+                        chat_data = xSeT.DaTa_Pb2.get("5", {}).get("data", {})
+                        uid_field = chat_data.get("1", {})
+                        xSeT.DeCode_CliEnt_Uid = uid_field.get("data", "") if isinstance(uid_field, dict) else ""
+                        if xSeT.DeCode_CliEnt_Uid:
+                            xSeT.CliEnt_Uid = EnC_Uid(xSeT.DeCode_CliEnt_Uid, Tp='Uid')
+                    except Exception:
                         xSeT.DeCode_CliEnt_Uid = ""
 
                 # Normalize every incoming game-chat command before dispatch.
