@@ -1244,17 +1244,32 @@ class xCLF():
             try:
                 xSeT.DaTa = xSeT.CliEnts.recv(1024)
 
-                # Direct/private friend messages arrive as DecodeWhisper (120000),
-                # not as the squad-chat JSON packet handled below.
+                private_command_text = None
+                private_sender_uid = None
+
+                # Decode direct messages using the protobuf helper, then the
+                # project's existing JSON decoder as a compatibility fallback.
                 if xSeT.DaTa and xSeT.DaTa.hex().startswith("120000"):
                     try:
                         private_uid, private_type, private_text = _decode_private_whisper(xSeT.DaTa)
-                        if (private_uid is not None and private_text
-                                and str(private_uid) != str(xSeT.DeCode_CliEnt_Uid)):
-                            print(f"PRIVATE_CHAT_RX uid={private_uid} text={private_text[:120]!r}")
-                            # Normalize hidden Unicode/direction marks and accept command arguments.
-                            command_text = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", private_text)
-                            command_text = command_text.replace("\u00a0", " ").strip().lower()
+                        if not private_text:
+                            try:
+                                private_packet = json.loads(DeCode_PackEt_Safe(xSeT.DaTa.hex()[10:]))
+                                private_data = private_packet.get("5", {}).get("data", {})
+                                uid_value = private_data.get("1", {}).get("data")
+                                text_value = private_data.get("4", {}).get("data")
+                                if uid_value is not None:
+                                    private_uid = uid_value
+                                if text_value:
+                                    private_text = str(text_value).strip()
+                            except Exception:
+                                pass
+
+                        if private_uid is not None and private_text and str(private_uid) != str(xSeT.DeCode_CliEnt_Uid):
+                            print(f"PRIVATE_CHAT_RX uid={private_uid} text={private_text[:120]!r}", flush=True)
+                            command_text = re.sub(
+                                r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", str(private_text)
+                            ).replace("\u00a0", " ").strip().lower()
                             command = command_text.split(maxsplit=1)[0] if command_text else ""
                             if command in ("@help", "help", "/help", "@start", "/start"):
                                 private_help = """[FFFFFF][B]✦ RA7 BOT — PRIVATE COMMANDS ✦
@@ -1303,16 +1318,15 @@ class xCLF():
 [9370DB]@info UID  معلومات اللاعب"""
                                 reply = xPrivateMsgPr(private_help, 2, int(private_uid), int(private_uid), key, iv)
                                 with xSeT.socket_send_lock:
-                                    xSeT.CliEnts.send(reply)
-                                print(f"PRIVATE_CHAT_TX help uid={private_uid}")
-                            else:
-                                reply = xPrivateMsgPr("[FFCC00]اكتب @help لعرض الأوامر. | @jmt8f", 2, int(private_uid), int(private_uid), key, iv)
-                                with xSeT.socket_send_lock:
-                                    xSeT.CliEnts.send(reply)
-                                print(f"PRIVATE_CHAT_TX hint uid={private_uid}")
-                            continue
+                                    xSeT.CliEnts.sendall(reply)
+                                print(f"PRIVATE_CHAT_TX help uid={private_uid}", flush=True)
+                                continue
+                            # Let the existing command handlers process all other
+                            # private @commands instead of swallowing them here.
+                            private_command_text = command_text
+                            private_sender_uid = private_uid
                     except Exception as private_error:
-                        print(f"PRIVATE_CHAT_PARSE_ERROR: {private_error}")
+                        print(f"PRIVATE_CHAT_PARSE_ERROR: {private_error}", flush=True)
 
                 if len(xSeT.DaTa) == 0:
                     xSeT.game_connected.clear()
@@ -1352,6 +1366,10 @@ class xCLF():
                             xSeT.CliEnt_Uid = EnC_Uid(xSeT.DeCode_CliEnt_Uid, Tp='Uid')
                     except Exception:
                         xSeT.DeCode_CliEnt_Uid = ""
+
+                if private_command_text:
+                    xSeT.InPuTMsG = private_command_text
+                    xSeT.DeCode_CliEnt_Uid = private_sender_uid
 
                 # Normalize every incoming game-chat command before dispatch.
                 # Free Fire may include invisible direction/zero-width characters.
