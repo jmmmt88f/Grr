@@ -1246,9 +1246,13 @@ class xCLF():
                     try:
                         private_uid, private_type, private_text = _decode_private_whisper(xSeT.DaTa)
                         # Accept private messages for every chat_type used by the game protocol.
+                        # Compare the sender with the authenticated account UID.
+                        # DeCode_CliEnt_Uid is mutable and may be overwritten while
+                        # processing other game packets, so it is not a safe identity check.
+                        own_account_uid = getattr(xSeT, "AccounT_Uid", None) or xSeT.id
                         if (private_uid is not None and private_text
-                                and str(private_uid) != str(xSeT.DeCode_CliEnt_Uid)):
-                            print(f"PRIVATE_CHAT_RX uid={private_uid} text={private_text[:120]!r}")
+                                and str(private_uid) != str(own_account_uid)):
+                            print(f"PRIVATE_CHAT_RX uid={private_uid} type={private_type} text={private_text[:120]!r}")
                             command = private_text.strip().lower()
                             if command in ("@help", "help", "/help", "@start", "/start"):
                                 private_help = """[FFFFFF][B]✦ RA7 BOT — PRIVATE COMMANDS ✦
