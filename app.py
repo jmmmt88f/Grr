@@ -305,6 +305,7 @@ class xCLF():
         xSeT.stop_event = threading.Event()
         # Signals only after the game chat socket completes its initial handshake.
         xSeT.game_connected = threading.Event()
+        xSeT.online_connected = threading.Event()
 
         # Music has its own asyncio loop so audio processing never blocks TCP chat.
         xSeT.Login_Data_Raw = None
@@ -732,7 +733,9 @@ class xCLF():
                 xSeT.CliEnts2 = socket.create_connection((host2, int(port2)), timeout=10)
                 xSeT.CliEnts2.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 xSeT.CliEnts2.settimeout(5)
-                xSeT.CliEnts2.send(send_online)
+                xSeT.CliEnts2.sendall(send_online)
+                xSeT.online_connected.set()
+                print(f"[{xSeT.id}] Online connection token sent.", flush=True)
 
                 buffer = b''
 
@@ -793,6 +796,7 @@ class xCLF():
                         print(f"Error => Secondary outer loop: {e}")
                         time.sleep(2)
             finally:
+                xSeT.online_connected.clear()
                 try:
                     if hasattr(xSeT, 'CliEnts2') and xSeT.CliEnts2:
                         xSeT.CliEnts2.close()
@@ -1245,8 +1249,8 @@ class xCLF():
                 if xSeT.DaTa and xSeT.DaTa.hex().startswith("120000"):
                     try:
                         private_uid, private_type, private_text = _decode_private_whisper(xSeT.DaTa)
-                        if (private_uid is not None and private_type not in (0, 1)
-                                and private_text and str(private_uid) != str(xSeT.DeCode_CliEnt_Uid)):
+                        if (private_uid is not None and private_text
+                                and str(private_uid) != str(xSeT.DeCode_CliEnt_Uid)):
                             print(f"PRIVATE_CHAT_RX uid={private_uid} text={private_text[:120]!r}")
                             # Normalize hidden Unicode/direction marks and accept command arguments.
                             command_text = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", private_text)
