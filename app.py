@@ -200,19 +200,8 @@ def spam_stop(target_uid):
 
 def _friend_varint(value):
     value = int(value)
-    out = bytearray()
-    while True:
-        byte = value & 0x7f
-        value >>= 7
-        if value:
-            out.append(byte | 0x80)
-        else:
-            out.append(byte)
-            return bytes(out)
-
-
-def _friend_varint(value):
-    value = int(value)
+    if value < 0:
+        raise ValueError("UID must be positive")
     out = bytearray()
     while True:
         byte = value & 0x7f
@@ -229,8 +218,13 @@ async def send_friend_request(target_uid, token, author_uid=None, region=None):
     try:
         target_uid = int(target_uid)
         author_uid = int(author_uid or admin_uid)
-        raw = (b"\\x08" + _friend_varint(author_uid)
-               + b"\\x10" + _friend_varint(target_uid) + b"\\x18\\x01")
+
+        # Build real protobuf bytes (not the literal characters "\\x08").
+        raw = (
+            b"\x08" + _friend_varint(author_uid)
+            + b"\x10" + _friend_varint(target_uid)
+            + b"\x18\x01"
+        )
         encrypted_payload = AES.new(Key, AES.MODE_CBC, Iv).encrypt(
             pad(raw, AES.block_size)
         )
