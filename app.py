@@ -803,6 +803,12 @@ class xCLF():
                                 break
 
                     except socket.timeout:
+                        # OB56 reference client keeps the online socket alive with 0201.
+                        try:
+                            with xSeT.send_lock:
+                                xSeT.CliEnts2.sendall(b"\\x02\\x01")
+                        except OSError:
+                            break
                         continue
                     except OSError as e:
                         if e.errno == 9:
@@ -1221,8 +1227,9 @@ class xCLF():
                 print(f"Connect chat {host}:{port} online {host2}:{port2}")
                 xSeT.CliEnts = socket.create_connection((host, int(port)), timeout=15)
                 xSeT.CliEnts.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-                xSeT.CliEnts.settimeout(30)
-                xSeT.CliEnts.send(send_chat)
+                # Keep the game chat socket alive; the reference RA7 client sends 0201 every 5s.
+                xSeT.CliEnts.settimeout(5)
+                xSeT.CliEnts.sendall(send_chat)
                 try:
                     xSeT.DaTa = xSeT.CliEnts.recv(1024)
                 except Exception:
@@ -1869,11 +1876,11 @@ class xCLF():
 
                     target_uid = parts[0]
                     ok, msg = run_async(send_friend_request(
-                        target_uid, xSeT.JwT_ToKen))
+                        target_uid, xSeT.JwT_ToKen, xSeT.AccounT_Uid))
                     color = '99FF99' if ok else 'FF0000'
                     with xSeT.socket_send_lock:
                         xSeT.CliEnts.send(xMsgPr(
-                            f'[b][c][{color}]Done',
+                            f'[b][c][{color}]{"تم إرسال طلب الصداقة" if ok else str(msg)[:120]}',
                             2, xSeT.DeCode_CliEnt_Uid, xSeT.DeCode_CliEnt_Uid, key, iv))
                     time.sleep(0.5)
                     xSeT.ReConnecT_Main(Token, tok, host, port, key, iv, host2, port2)
@@ -1920,6 +1927,14 @@ class xCLF():
                 xSeT.cleanup_threads()
 
             except socket.timeout:
+                # Match the working RA7 client heartbeat on the primary chat socket.
+                try:
+                    with xSeT.socket_send_lock:
+                        if xSeT.CliEnts:
+                            xSeT.CliEnts.sendall(b"\\x02\\x01")
+                except OSError:
+                    xSeT.game_connected.clear()
+                    continue
                 continue
             except Exception as e:
                 if getattr(xSeT, "stop_event", threading.Event()).is_set():
