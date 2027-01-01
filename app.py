@@ -198,17 +198,29 @@ def spam_stop(target_uid):
 
 
 
-async def send_friend_request(target_uid, token, region=None):
+def _friend_varint(value):
+    value = int(value)
+    out = bytearray()
+    while True:
+        byte = value & 0x7f
+        value >>= 7
+        if value:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
+async def send_friend_request(target_uid, token, author_uid=None, region=None):
+    """Send a friend request from the selected in-game account, not the panel owner."""
     try:
-        encrypted_id = EnC_Uid(target_uid, Tp='Uid')
-        payload = f"08a7c4839f1e10{encrypted_id}1801"
-
-        plain_text = bytes.fromhex(payload)
-        key_bytes = bytes([89, 103, 38, 116, 99, 37, 68, 69, 117, 104, 54, 37, 90, 99, 94, 56])
-        iv_bytes = bytes([54, 111, 121, 90, 68, 114, 50, 50, 69, 51, 121, 99, 104, 106, 77, 37])
-        cipher = AES.new(key_bytes, AES.MODE_CBC, iv_bytes)
-        encrypted_payload = cipher.encrypt(pad(plain_text, AES.block_size)).hex()
-
+        target_uid = int(target_uid)
+        author_uid = int(author_uid or admin_uid)
+        raw = (b"\\x08" + _friend_varint(author_uid)
+               + b"\\x10" + _friend_varint(target_uid) + b"\\x18\\x01")
+        encrypted_payload = AES.new(Key, AES.MODE_CBC, Iv).encrypt(
+            pad(raw, AES.block_size)
+        )
         url = "https://clientbp.ppmainecoonghj.com/RequestAddingFriend"
         headers = {
             "Authorization": f"Bearer {token}",
@@ -216,19 +228,25 @@ async def send_friend_request(target_uid, token, region=None):
             "X-GA": "v1 1",
             "ReleaseVersion": "OB56",
             "Content-Type": "application/x-www-form-urlencoded",
-            "User-Agent": "Dalvik/2.1.0 (Linux; Android 9)"
+            "User-Agent": "Dalvik/2.1.0 (Linux; Android 9)",
+            "Connection": "Keep-Alive",
+            "Accept-Encoding": "gzip",
         }
-
         async with aiohttp.ClientSession() as session:
-            async with session.post(url, headers=headers,
-                                    data=bytes.fromhex(encrypted_payload),
-                                    ssl=False, timeout=20) as response:
+            async with session.post(
+                url, headers=headers, data=encrypted_payload,
+                ssl=False, timeout=20
+            ) as response:
+                body = await response.text()
                 if response.status == 200:
-                    return True, "DoNe SenD"
-                else:
-                    return False, f"Failed: {response.status}"
-    except Exception as e:
-        return False, f"Error: {str(e)}"
+                    return True, "تم إرسال طلب الصداقة"
+                if "NOT_SAME_REGION" in body:
+                    return False, "الحسابان من منطقتين مختلفتين"
+                if response.status in (401, 403):
+                    return False, "انتهت صلاحية جلسة الحساب المختار"
+                return False, f"HTTP {response.status}: {body[:180]}"
+    except Exception as exc:
+        return False, f"{type(exc).__name__}: {exc}"
 
 
 async def remove_friend(target_uid, token, region=None):
