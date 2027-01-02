@@ -214,22 +214,21 @@ def _friend_varint(value):
 
 
 async def send_friend_request(target_uid, token, author_uid=None, region=None):
-    """Send a friend request from the selected in-game account."""
+    """Send a friend request using the API payload format used by the supplied working helper."""
     try:
         target_uid = int(target_uid)
-        author_uid = int(author_uid or admin_uid)
+        if target_uid <= 0:
+            return False, "UID اللاعب غير صالح"
 
-        # Build real protobuf bytes (not the literal characters "\\x08").
-        raw = (
-            b"\x08" + _friend_varint(author_uid)
-            + b"\x10" + _friend_varint(target_uid)
-            + b"\x18\x01"
-        )
-        encrypted_payload = AES.new(Key, AES.MODE_CBC, Iv).encrypt(
+        # The supplied add_frind_new helper uses a dedicated API AES key/IV
+        # and this fixed protobuf sender field (not the in-game socket Key/Iv).
+        api_key = bytes([52, 62, 33, 63, 68, 77, 70, 42, 52, 85, 43, 58, 84, 36, 46, 52])
+        api_iv = bytes([116, 114, 117, 49, 42, 101, 78, 33, 116, 73, 67, 46, 98, 125, 106, 126])
+        raw = bytes.fromhex("08a7c4839f1e10") + _friend_varint(target_uid) + b"\\x18\\x01"
+        encrypted_payload = AES.new(api_key, AES.MODE_CBC, api_iv).encrypt(
             pad(raw, AES.block_size)
         )
-        # Use the same client endpoint/version and request headers as the
-        # project's active Free Fire protocol configuration.
+
         url = CLIENT.rstrip("/") + "/RequestAddingFriend"
         headers = {
             "Authorization": f"Bearer {token}",
@@ -237,7 +236,7 @@ async def send_friend_request(target_uid, token, author_uid=None, region=None):
             "X-GA": "v1 1",
             "ReleaseVersion": OB,
             "Content-Type": "application/x-www-form-urlencoded",
-            "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 7.1.2; ASUS_Z01QD Build/QKQ1.190825.002)",
+            "User-Agent": "Dalvik/2.1.0 (Linux; Android 9)",
             "Connection": "Keep-Alive",
             "Accept-Encoding": "gzip",
         }
@@ -246,16 +245,14 @@ async def send_friend_request(target_uid, token, author_uid=None, region=None):
                 url, headers=headers, data=encrypted_payload,
                 ssl=False, timeout=20
             ) as response:
-                body = await response.text()
+                body = (await response.text()).strip()
                 if response.status == 200:
                     return True, "تم إرسال طلب الصداقة"
                 if "NOT_SAME_REGION" in body:
                     return False, "الحسابان من منطقتين مختلفتين"
                 if response.status in (401, 403):
                     return False, "انتهت صلاحية جلسة الحساب المختار"
-                detail = body.strip()[:180]
-                if not detail:
-                    detail = "الخادم أعاد رداً فارغاً؛ تحقق من توافق إصدار اللعبة/المنطقة أو رفض الطلب."
+                detail = body[:180] if body else "رد فارغ من خادم اللعبة"
                 return False, f"HTTP {response.status}: {detail}"
     except Exception as exc:
         return False, f"{type(exc).__name__}: {exc}"
