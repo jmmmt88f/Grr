@@ -1350,7 +1350,7 @@ class xCLF():
 [FF4081]@exit  الخروج من الفريق
 [FFD700]@5  إنشاء فريق ودعوتك
 [9370DB]@info UID  معلومات اللاعب"""
-                                reply = xPrivateMsgPr(private_help, 2, int(xSeT.AccounT_Uid), int(private_uid), key, iv)
+                                reply = xPrivateMsgPr(private_help, 2, int(private_uid), int(private_uid), key, iv)
                                 with xSeT.socket_send_lock:
                                     xSeT.CliEnts.sendall(reply)
                                 print(f"PRIVATE_CHAT_TX help uid={private_uid}", flush=True)
