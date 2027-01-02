@@ -1433,7 +1433,8 @@ class xCLF():
                     xSeT.ReConnecT_Main(Token, tok, host, port, key, iv, host2, port2)
                     return
 
-                if xSeT.InPuTMsG in ("@start", "@help", "/help"):
+                help_command = (xSeT.InPuTMsG or "").strip().lower().split(maxsplit=1)
+                if help_command and help_command[0] in ("@start", "@help", "/help", "help"):
                     with xSeT.socket_send_lock:
                         xSeT.CliEnts.send(xMsgPr(f'''                            
 [FFFFFF][B]تحويل وضع الفريق
