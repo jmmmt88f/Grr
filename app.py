@@ -1479,9 +1479,8 @@ class xCLF():
 [FFD700]@5  إنشاء فريق ودعوتك
 [9370DB]@info UID  معلومات اللاعب
 ''', 2, xSeT.DeCode_CliEnt_Uid, xSeT.DeCode_CliEnt_Uid, key, iv))
-                    time.sleep(0.5)
-                    xSeT.ReConnecT_Main(Token, tok, host, port, key, iv, host2, port2)
-                    return
+                    # Do not reconnect after replying: that can interrupt delivery.
+                    continue
 
                 music_text = (xSeT.InPuTMsG or '').strip()
                 music_lower = music_text.lower()
