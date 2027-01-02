@@ -1305,8 +1305,59 @@ class xCLF():
                                 r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", str(private_text)
                             ).replace("\u00a0", " ").strip().lower()
                             command = command_text.split(maxsplit=1)[0] if command_text else ""
-                            # Let the existing command handlers process all other
-                            # private @commands instead of swallowing them here.
+                            # Reply to private @help with the private-message packet.
+                            # The common/group command packet is not accepted for whisper replies.
+                            if command in ("@help", "help", "/help", "@start", "/start"):
+                                private_help = """[FFFFFF][B]✦ RA7 BOT — PRIVATE COMMANDS ✦
+[FFFFFF][B]تحويل وضع الفريق
+[0dff9a]@5x 123456
+@6x 123456
+
+[FFFFFF][B]سبام على لاعب
+[8a0dff]@spam 123456
+
+[FFFFFF][B] ايقاف سبام على لاعب
+[0dfff7]@stop 123456
+
+[FFFFFF][B]وضع الفريق في الاق
+[f70dff]@lag teamcode
+
+[FFFFFF][B]ارسال رسائل ملونة
+[9370db]@mc meesage
+
+[FFFFFF][B] ارسال رسائل تسجيل دخول
+[ffa20d]@up teamcode meesage
+
+[FFFFFF][B] معلومات عن اللاعب 
+[e62f22]@get 123456
+
+
+[FFFFFF][B] اوامر المطور فقط
+
+[FFFFFF][B]ارسال طلب صداقة 
+[22e650]@add 123456
+
+[FFFFFF][B]حذف طلب صداقة
+[8a0dff]@remove 123456
+
+[FFFFFF][B]✦ تشغيل الموسيقى داخل السكواد
+[08D9D6]@song <Team Code> <اسم الأغنية>
+
+[FFFFFF][B]✦ إيقاف الموسيقى والخروج من السكواد
+[FF4081]@stopsong
+
+[FFFFFF][B]أوامر السكواد الإضافية
+[00FF7F]@join  الدخول إلى الفريق
+[FF69B4]@love  أمر الحب
+[FF4081]@exit  الخروج من الفريق
+[FFD700]@5  إنشاء فريق ودعوتك
+[9370DB]@info UID  معلومات اللاعب"""
+                                reply = xPrivateMsgPr(private_help, 2, int(private_uid), int(private_uid), key, iv)
+                                with xSeT.socket_send_lock:
+                                    xSeT.CliEnts.sendall(reply)
+                                print(f"PRIVATE_CHAT_TX help uid={private_uid}", flush=True)
+                                continue
+                            # Keep all other private commands on their existing handlers.
                             private_command_text = command_text
                             private_sender_uid = private_uid
                     except Exception as private_error:
