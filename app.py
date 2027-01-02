@@ -224,7 +224,7 @@ async def send_friend_request(target_uid, token, author_uid=None, region=None):
         # and this fixed protobuf sender field (not the in-game socket Key/Iv).
         api_key = bytes([52, 62, 33, 63, 68, 77, 70, 42, 52, 85, 43, 58, 84, 36, 46, 52])
         api_iv = bytes([116, 114, 117, 49, 42, 101, 78, 33, 116, 73, 67, 46, 98, 125, 106, 126])
-        raw = bytes.fromhex("08a7c4839f1e10") + _friend_varint(target_uid) + b"\\x18\\x01"
+        raw = bytes.fromhex("08a7c4839f1e10") + _friend_varint(target_uid) + b"\x18\x01"
         encrypted_payload = AES.new(api_key, AES.MODE_CBC, api_iv).encrypt(
             pad(raw, AES.block_size)
         )
