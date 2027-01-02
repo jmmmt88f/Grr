@@ -228,14 +228,16 @@ async def send_friend_request(target_uid, token, author_uid=None, region=None):
         encrypted_payload = AES.new(Key, AES.MODE_CBC, Iv).encrypt(
             pad(raw, AES.block_size)
         )
-        url = "https://clientbp.ppmainecoonghj.com/RequestAddingFriend"
+        # Use the same client endpoint/version and request headers as the
+        # project's active Free Fire protocol configuration.
+        url = CLIENT.rstrip("/") + "/RequestAddingFriend"
         headers = {
             "Authorization": f"Bearer {token}",
             "X-Unity-Version": "2018.4.11f1",
             "X-GA": "v1 1",
-            "ReleaseVersion": "OB56",
+            "ReleaseVersion": OB,
             "Content-Type": "application/x-www-form-urlencoded",
-            "User-Agent": "Dalvik/2.1.0 (Linux; Android 9)",
+            "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 7.1.2; ASUS_Z01QD Build/QKQ1.190825.002)",
             "Connection": "Keep-Alive",
             "Accept-Encoding": "gzip",
         }
@@ -251,7 +253,10 @@ async def send_friend_request(target_uid, token, author_uid=None, region=None):
                     return False, "الحسابان من منطقتين مختلفتين"
                 if response.status in (401, 403):
                     return False, "انتهت صلاحية جلسة الحساب المختار"
-                return False, f"HTTP {response.status}: {body[:180]}"
+                detail = body.strip()[:180]
+                if not detail:
+                    detail = "الخادم أعاد رداً فارغاً؛ تحقق من توافق إصدار اللعبة/المنطقة أو رفض الطلب."
+                return False, f"HTTP {response.status}: {detail}"
     except Exception as exc:
         return False, f"{type(exc).__name__}: {exc}"
 
