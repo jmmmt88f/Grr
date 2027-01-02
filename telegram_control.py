@@ -435,8 +435,9 @@ def start_telegram_control(xclf_class, connected_clients, connected_clients_lock
                 socket_ready = sock is not None and sock.fileno() >= 0
             except Exception:
                 socket_ready = False
-            return bool(event and event.is_set() and socket_ready
-                        and secondary and secondary.is_alive())
+            # The primary game/chat socket is the required login milestone.
+            # The secondary online socket reconnects independently and must not block account activation.
+            return bool(event and event.is_set() and socket_ready)
 
         with connected_clients_lock:
             client = connected_clients.get(account_key)
